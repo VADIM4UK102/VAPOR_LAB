@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="uk" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VAPOR LAB — Облік товарів</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2canvas & jsPDF for crisp Cyrillic PDF mini-receipts -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              900: '#09090b',
+              800: '#121216',
+              700: '#1a1a22',
+              600: '#252530',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', system-ui, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
+    .glass-card {
+      background: rgba(18, 18, 22, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .tab-active { color: #34d399; }
+    .tab-active svg { filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.4)); }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-up { animation: slideUp 0.25s ease-out forwards; }
+    #pdf-receipt-container {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 300px;
+      background: #ffffff;
+      color: #09090b;
+      font-family: 'Inter', system-ui, sans-serif;
+      padding: 20px 18px;
+      box-sizing: border-box;
+      z-index: -1;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-24 md:pb-10">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 glass-card border-b border-zinc-800/80 px-4 py-3">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-950/50 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-extrabold leading-tight tracking-tight text-white truncate">VAPOR LAB</h1>
+          <p class="text-[11px] text-zinc-400 truncate">Облік товарів • zł</p>
+        </div>
+      </div>
+
+      <!-- Desktop Top Nav -->
+      <nav class="hidden md:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+        <button onclick="switchTab('stock')" data-nav="stock" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all">Наявність</button>
+        <button onclick="switchTab('purchase')" data-nav="purchase" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all">Закупка</button>
+        <button onclick="switchTab('sale')" data-nav="sale" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all">Продаж</button>
+        <button onclick="switchTab('history')" data-nav="history" class="nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all">Історія</button>
+      </nav>
+
+      <!-- Header Actions: TG & Backup -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openBackupModal()" title="Експорт / Імпорт JSON"
+          class="flex items-center justify-center w-9 h-9 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 rounded-xl transition active:scale-95">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+        </button>
+        <button onclick="openTelegramModal()" class="flex items-center gap-1.5 bg-sky-500 hover:bg-sky-400 active:scale-95 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl transition-all shadow-lg shadow-sky-950/50">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
+          </svg>
+          <span>TG</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-4xl w-full mx-auto px-3 sm:px-4 pt-4 flex-1">
+
+    <!-- TAB 1: STOCK (Наявність — STRICTLY READ-ONLY) -->
+    <section id="tab-stock" class="tab-content animate-slide-up space-y-4">
+      <!-- Search -->
+      <div class="relative">
+        <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input id="stock-search" type="text" placeholder="Пошук за смаком, моделлю чи брендом..." oninput="renderStock()"
+          class="w-full bg-surface-800 border border-zinc-800 focus:border-emerald-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition-colors" />
+      </div>
+
+      <!-- Category Filter Chips -->
+      <div id="stock-cat-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+
+      <!-- Brand Filter Chips -->
+      <div id="stock-brand-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+
+      <!-- Read-only Inventory List -->
+      <div id="stock-list" class="space-y-4"></div>
+    </section>
+
+    <!-- TAB 2: PURCHASE (Закупка) -->
+    <section id="tab-purchase" class="tab-content hidden animate-slide-up space-y-4">
+      <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-bold text-white">Нова закупка</h2>
+            <p class="text-xs text-zinc-400">Додавання товару на склад</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400 text-xs font-semibold border border-amber-500/20">Прихід</span>
+        </div>
+
+        <form id="purchase-form" onsubmit="submitPurchase(event)" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Категорія</label>
+              <select id="purchase-category" onchange="updatePurchaseSuggestions()"
+                class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none">
+                <option value="Рідини">Рідини</option>
+                <option value="Поди">Поди</option>
+                <option value="Картриджі">Картриджі</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Бренд</label>
+              <input id="purchase-brand" type="text" list="brand-datalist" required placeholder="Напр: VOZOL, ELFLIQ, VAPORESSO"
+                oninput="updatePurchaseSuggestions()"
+                class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none uppercase" />
+              <datalist id="brand-datalist"></datalist>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-zinc-400 mb-1.5">Смак / Модель</label>
+            <input id="purchase-name" type="text" list="flavor-datalist" required placeholder="Напр: BERRY PEACH або XROS 4 MINI"
+              class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none uppercase" />
+            <datalist id="flavor-datalist"></datalist>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Кількість (шт)</label>
+              <input id="purchase-qty" type="number" min="1" value="1" required oninput="updatePurchasePreview()"
+                class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-400 mb-1.5">Ціна закупки / шт (zł)</label>
+              <input id="purchase-cost" type="number" min="0" step="0.5" value="" placeholder="0" required oninput="updatePurchasePreview()"
+                class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-zinc-400 mb-1.5">Примітка (необов'язково)</label>
+            <input id="purchase-note" type="text" placeholder="Постачальник, партія тощо"
+              class="w-full bg-zinc-900 border border-zinc-700 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none" />
+          </div>
+
+          <div class="flex items-center justify-between bg-zinc-900/90 border border-zinc-800 rounded-xl px-4 py-3">
+            <span class="text-xs text-zinc-400">Сума закупки:</span>
+            <span id="purchase-total-preview" class="text-lg font-extrabold text-amber-400">0 zł</span>
+          </div>
+
+          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-950/50">
+            Додати на склад
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 3: SALE (Продаж з пошуком, фільтрами, кошиком та PDF-чеком) -->
+    <section id="tab-sale" class="tab-content hidden animate-slide-up space-y-4">
+      <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-lg font-bold text-white">Оформити продаж</h2>
+            <p class="text-xs text-zinc-400">Додайте один або декілька товарів у чек</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs font-semibold border border-emerald-500/20">Продаж</span>
+        </div>
+
+        <div class="relative">
+          <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input id="sale-search" type="text" placeholder="Швидкий пошук товару..." oninput="renderSalePicker()"
+            class="w-full bg-zinc-900 border border-zinc-800 focus:border-sky-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition-colors" />
+        </div>
+
+        <div id="sale-cat-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+        <div id="sale-brand-filters" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+
+        <div id="sale-picker-list" class="max-h-72 overflow-y-auto space-y-2 pr-1"></div>
+      </div>
+
+      <!-- Cart -->
+      <div class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 border-sky-500/20">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <h3 class="text-base font-bold text-white">Чек (Кошик)</h3>
+            <span id="cart-badge-count" class="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/30">0 шт</span>
+          </div>
+          <button type="button" onclick="clearCart()" id="clear-cart-btn" class="hidden text-xs font-semibold text-rose-400 hover:text-rose-300 transition">Очистити</button>
+        </div>
+
+        <div id="cart-items-container" class="space-y-2.5"></div>
+
+        <div>
+          <label class="block text-xs font-medium text-zinc-400 mb-1.5">Примітка (необов'язково)</label>
+          <input id="sale-note" type="text" placeholder="Ім'я / @telegram / готівка чи карта"
+            class="w-full bg-zinc-900 border border-zinc-700 focus:border-sky-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none" />
+        </div>
+
+        <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3.5 grid grid-cols-3 gap-2">
+          <div>
+            <div class="text-[10px] sm:text-[11px] text-zinc-400">Всього</div>
+            <div id="sale-total-qty-preview" class="text-base sm:text-xl font-extrabold text-white">0 шт</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] sm:text-[11px] text-zinc-400">Сума</div>
+            <div id="sale-total-preview" class="text-base sm:text-xl font-extrabold text-sky-400">0 zł</div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] sm:text-[11px] text-zinc-400">Прибуток</div>
+            <div id="sale-profit-preview" class="text-base sm:text-xl font-extrabold text-emerald-400">0 zł</div>
+          </div>
+        </div>
+
+        <button type="button" onclick="openSaleConfirmModal()" id="confirm-sale-btn" disabled
+          class="w-full bg-sky-600 hover:bg-sky-500 disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed active:scale-[0.99] text-white font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-sky-950/50">
+          Підтвердити продаж
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 4: HISTORY & CASHBOX (Історія та Каса) -->
+    <section id="tab-history" class="tab-content hidden animate-slide-up space-y-4">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="glass-card rounded-2xl p-3.5">
+          <div class="text-[10px] sm:text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Вкладено</div>
+          <div class="mt-1 flex items-baseline gap-1">
+            <span id="stat-invested" class="text-xl sm:text-2xl font-extrabold text-amber-400">0</span>
+            <span class="text-xs text-zinc-400">zł</span>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5">
+          <div class="text-[10px] sm:text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Виручка</div>
+          <div class="mt-1 flex items-baseline gap-1">
+            <span id="stat-revenue" class="text-xl sm:text-2xl font-extrabold text-sky-400">0</span>
+            <span class="text-xs text-zinc-400">zł</span>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5">
+          <div class="text-[10px] sm:text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Чистий прибуток</div>
+          <div class="mt-1 flex items-baseline gap-1">
+            <span id="stat-profit" class="text-xl sm:text-2xl font-extrabold text-emerald-400">0</span>
+            <span class="text-xs text-zinc-400">zł</span>
+          </div>
+        </div>
+        <div class="glass-card rounded-2xl p-3.5">
+          <div class="text-[10px] sm:text-[11px] font-medium text-zinc-400 uppercase tracking-wider">Собівартість залишку</div>
+          <div class="mt-1 flex items-baseline gap-1">
+            <span id="stat-stock-value" class="text-xl sm:text-2xl font-extrabold text-purple-400">0</span>
+            <span class="text-xs text-zinc-400">zł</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <h2 class="text-base font-bold text-white">Журнал операцій</h2>
+          <div class="flex items-center gap-1.5 bg-zinc-900 p-1 rounded-xl border border-zinc-800 self-start">
+            <button onclick="setHistoryFilter('all')" data-hfilter="all" class="hfilter-btn px-3 py-1 rounded-lg text-xs font-semibold transition">Всі</button>
+            <button onclick="setHistoryFilter('sale')" data-hfilter="sale" class="hfilter-btn px-3 py-1 rounded-lg text-xs font-semibold transition">Продажі</button>
+            <button onclick="setHistoryFilter('purchase')" data-hfilter="purchase" class="hfilter-btn px-3 py-1 rounded-lg text-xs font-semibold transition">Закупки</button>
+          </div>
+        </div>
+        <div id="history-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-30 glass-card border-t border-zinc-800/90 px-2 pb-safe">
+    <div class="grid grid-cols-4 gap-1 py-2">
+      <button onclick="switchTab('stock')" data-nav="stock" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+        </svg>
+        <span class="text-[10px] font-semibold">Наявність</span>
+      </button>
+      <button onclick="switchTab('purchase')" data-nav="purchase" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span class="text-[10px] font-semibold">Закупка</span>
+      </button>
+      <button onclick="switchTab('sale')" data-nav="sale" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="text-[10px] font-semibold">Продаж</span>
+      </button>
+      <button onclick="switchTab('history')" data-nav="history" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="text-[10px] font-semibold">Історія</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Sale Confirmation & PDF Modal -->
+  <div id="sale-pdf-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="bg-surface-800 border border-zinc-700 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl animate-slide-up">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-white leading-snug">Завантажити міні-чек у PDF?</h3>
+          <p id="sale-modal-summary" class="text-xs text-zinc-400 mt-0.5">0 позицій • 0 zł</p>
+        </div>
+      </div>
+
+      <div id="sale-modal-items" class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 max-h-40 overflow-y-auto space-y-1.5 text-xs"></div>
+
+      <div class="space-y-2 pt-1">
+        <button onclick="finalizeSale(true)" id="btn-sale-with-pdf"
+          class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-bold py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Так, завантажити PDF
+        </button>
+        <button onclick="finalizeSale(false)" id="btn-sale-no-pdf"
+          class="w-full bg-zinc-800 hover:bg-zinc-700 active:scale-[0.99] text-zinc-100 font-semibold py-2.5 rounded-xl transition">
+          Ні, без чека
+        </button>
+        <button onclick="closeSaleConfirmModal()" class="w-full text-zinc-400 hover:text-zinc-200 text-xs font-medium py-1.5 transition">Скасувати</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Telegram Export Modal -->
+  <div id="tg-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-surface-800 border border-zinc-700 rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl animate-slide-up">
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-zinc-800">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+          <h3 class="text-base font-bold text-white">Список для Telegram</h3>
+        </div>
+        <button onclick="closeTelegramModal()" class="text-zinc-400 hover:text-white p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-4 space-y-3 overflow-y-auto flex-1">
+        <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3">
+          <label class="flex items-center gap-2.5 text-sm text-zinc-200 cursor-pointer">
+            <input id="tg-opt-show-qty" type="checkbox" checked onchange="renderTelegramText()" class="w-4 h-4 rounded accent-sky-500" />
+            <span>Показувати кількість, якщо &gt; 1 шт (<code class="text-sky-400">(x2)</code>)</span>
+          </label>
+        </div>
+
+        <textarea id="tg-textarea" readonly rows="14"
+          class="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3.5 text-xs sm:text-sm font-mono text-zinc-200 outline-none resize-none leading-relaxed"></textarea>
+      </div>
+
+      <div class="p-4 border-t border-zinc-800 flex items-center gap-2.5">
+        <button onclick="copyTelegramText()" class="flex-1 bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-white font-bold py-2.5 rounded-xl transition">Скопіювати текст</button>
+        <button onclick="closeTelegramModal()" class="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-semibold rounded-xl transition">Закрити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup (JSON Export / Import) Modal -->
+  <div id="backup-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-surface-800 border border-zinc-700 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl animate-slide-up">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Резервна копія (JSON)</h3>
+        <button onclick="closeBackupModal()" class="text-zinc-400 hover:text-white p-1">✕</button>
+      </div>
+      <p class="text-xs text-zinc-400">Збережіть копію всіх товарів та історії у файл JSON або відновіть їх на іншому пристрої.</p>
+      <div class="space-y-2.5">
+        <button onclick="exportBackup()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-xl transition text-sm">Експортувати JSON</button>
+        <label class="block w-full text-center bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 font-semibold py-2.5 rounded-xl transition text-sm cursor-pointer">
+          Імпортувати JSON
+          <input type="file" accept=".json,application/json" class="hidden" onchange="importBackup(event)" />
+        </label>
+        <button onclick="confirmClearAll()" class="w-full bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/60 text-rose-300 font-semibold py-2.5 rounded-xl transition text-sm">Очистити всю базу</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-surface-800 border border-zinc-700 rounded-2xl w-full max-w-sm p-5 space-y-4 shadow-2xl animate-slide-up">
+      <h3 id="confirm-title" class="text-base font-bold text-white">Підтвердження</h3>
+      <p id="confirm-message" class="text-sm text-zinc-300 leading-relaxed"></p>
+      <div class="flex items-center justify-end gap-2.5 pt-1">
+        <button onclick="closeConfirmModal()" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-sm font-semibold rounded-xl transition">Скасувати</button>
+        <button id="confirm-ok-btn" class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold rounded-xl transition">Підтвердити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Off-screen PDF Mini-Receipt Template -->
+  <div id="pdf-receipt-container" aria-hidden="true"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] pointer-events-none opacity-0 transition-all duration-300">
+    <div class="bg-zinc-900 border border-emerald-500/40 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 whitespace-nowrap">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toast-text">Готово!</span>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'vapor_lab_clean_v1';
+    const CATEGORIES = ['Рідини', 'Поди', 'Картриджі'];
+
+    function getEmptyState() {
+      return { inventory: [], history: [] };
+    }
+
+    function makeId(category, brand, name) {
+      return `${category.trim().toUpperCase()}__${brand.trim().toUpperCase()}__${name.trim().toUpperCase()}`;
+    }
+
+    let state = loadState();
+    let currentTab = 'stock';
+    let stockCatFilter = 'ALL';
+    let stockBrandFilter = 'ALL';
+    let saleCatFilter = 'ALL';
+    let saleBrandFilter = 'ALL';
+    let historyFilter = 'all';
+    let saleCart = [];
+    let confirmCallback = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          const empty = getEmptyState();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(empty));
+          return empty;
+        }
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed.inventory)) parsed.inventory = [];
+        if (!Array.isArray(parsed.history)) parsed.history = [];
+        return parsed;
+      } catch (e) {
+        return getEmptyState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function formatMoney(n) {
+      const val = Number(n || 0);
+      return Number.isInteger(val) ? String(val) : val.toFixed(1).replace(/\.0$/, '');
+    }
+
+    function showToast(text) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = text;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      const m = document.getElementById('confirm-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const m = document.getElementById('confirm-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+      confirmCallback = null;
+    }
+
+    document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+      if (typeof confirmCallback === 'function') confirmCallback();
+      closeConfirmModal();
+    });
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tab}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const isActive = btn.dataset.nav === tab;
+        if (btn.closest('header')) {
+          btn.className = `nav-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+            isActive ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-400 hover:text-white'
+          }`;
+        } else {
+          btn.className = `nav-btn flex flex-col items-center gap-1 py-1 ${
+            isActive ? 'tab-active font-bold' : 'text-zinc-400'
+          }`;
+        }
+      });
+
+      if (tab === 'stock') renderStock();
+      if (tab === 'purchase') updatePurchaseSuggestions();
+      if (tab === 'sale') renderSaleTab();
+      if (tab === 'history') renderHistory();
+    }
+
+    function getBrandsForCategory(catFilter) {
+      const set = new Set(
+        state.inventory
+          .filter(i => i.qty > 0 && (catFilter === 'ALL' || i.category === catFilter))
+          .map(i => i.brand)
+      );
+      return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }
+
+    function renderFilterChips(containerId, items, activeVal, onClickFn, activeColorClass) {
+      const el = document.getElementById(containerId);
+      const base = 'px-3 py-1.5 rounded-xl border text-xs font-semibold shrink-0 transition';
+      const inactive = 'bg-surface-800 text-zinc-300 border-zinc-800 hover:bg-zinc-800';
+      let html = `<button type="button" onclick="${onClickFn}('ALL')" class="${base} ${activeVal === 'ALL' ? activeColorClass : inactive}">Всі</button>`;
+      items.forEach(item => {
+        const esc = item.replace(/'/g, "\\'");
+        html += `<button type="button" onclick="${onClickFn}('${esc}')" class="${base} ${activeVal === item ? activeColorClass : inactive}">${item}</button>`;
+      });
+      el.innerHTML = html;
+    }
+
+    // TAB 1: STOCK (Read-Only)
+    function setStockCat(cat) {
+      stockCatFilter = cat;
+      stockBrandFilter = 'ALL';
+      renderStock();
+    }
+    function setStockBrand(brand) {
+      stockBrandFilter = brand;
+      renderStock();
+    }
+
+    function renderStock() {
+      renderFilterChips('stock-cat-filters', CATEGORIES, stockCatFilter, 'setStockCat', 'bg-emerald-600 text-white border-emerald-500');
+      const brands = getBrandsForCategory(stockCatFilter);
+      if (stockBrandFilter !== 'ALL' && !brands.includes(stockBrandFilter)) stockBrandFilter = 'ALL';
+      renderFilterChips('stock-brand-filters', brands, stockBrandFilter, 'setStockBrand', 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40');
+
+      const query = (document.getElementById('stock-search').value || '').trim().toUpperCase();
+      const filtered = state.inventory.filter(item => {
+        if (item.qty <= 0) return false;
+        if (stockCatFilter !== 'ALL' && item.category !== stockCatFilter) return false;
+        if (stockBrandFilter !== 'ALL' && item.brand !== stockBrandFilter) return false;
+        if (query && !item.name.toUpperCase().includes(query) && !item.brand.toUpperCase().includes(query)) return false;
+        return true;
+      });
+
+      const container = document.getElementById('stock-list');
+      if (state.inventory.filter(i => i.qty > 0).length === 0) {
+        container.innerHTML = `
+          <div class="glass-card rounded-2xl p-8 text-center space-y-3">
+            <div class="text-4xl">📦</div>
+            <div class="text-base font-bold text-white">Склад поки що порожній</div>
+            <p class="text-xs text-zinc-400 max-w-xs mx-auto">Додайте свої перші рідини, поди або картриджі у вкладці «Закупка», щоб почати вести облік.</p>
+            <button onclick="switchTab('purchase')" class="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold px-4 py-2.5 rounded-xl transition mt-2">
+              + Додати товар
+            </button>
+          </div>`;
+        return;
+      }
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="glass-card rounded-2xl p-8 text-center">
+            <div class="text-sm font-semibold text-zinc-300">Нічого не знайдено</div>
+            <p class="text-xs text-zinc-500 mt-1">Спробуйте змінити фільтри або пошуковий запит.</p>
+          </div>`;
+        return;
+      }
+
+      const grouped = {};
+      filtered.forEach(item => {
+        const key = `${item.category}|||${item.brand}`;
+        if (!grouped[key]) grouped[key] = { category: item.category, brand: item.brand, items: [] };
+        grouped[key].items.push(item);
+      });
+
+      container.innerHTML = Object.values(grouped)
+        .sort((a, b) => a.category.localeCompare(b.category) || a.brand.localeCompare(b.brand))
+        .map(group => {
+          const items = group.items.sort((a, b) => a.name.localeCompare(b.name));
+          const totalQty = items.reduce((s, i) => s + i.qty, 0);
+          const rows = items.map((item, idx) => `
+            <div class="flex items-start justify-between gap-3 px-3.5 py-3 border-b border-zinc-800/60 last:border-b-0">
+              <div class="flex items-start gap-2.5 flex-1 min-w-0">
+                <span class="text-xs font-mono text-zinc-500 w-6 text-right shrink-0 pt-0.5">${idx + 1}.</span>
+                <div class="flex-1 min-w-0">
+                  <div class="text-sm font-semibold text-zinc-100 leading-snug break-words">${item.name}</div>
+                  ${item.cost > 0 ? `<div class="text-[11px] text-zinc-500 mt-0.5">Собівартість: ${formatMoney(item.cost)} zł</div>` : ''}
+                </div>
+              </div>
+              <div class="shrink-0 pt-0.5">
+                <span class="inline-flex items-center justify-center whitespace-nowrap text-xs font-bold ${item.qty > 1 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25' : 'text-zinc-200 bg-zinc-800/80 border-zinc-700'} border rounded-lg py-1 px-2.5">${item.qty} шт</span>
+              </div>
+            </div>
+          `).join('');
+
+          return `
+            <div class="glass-card rounded-2xl overflow-hidden">
+              <div class="flex items-center justify-between px-4 py-3 bg-zinc-900/90 border-b border-zinc-800">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 shrink-0">${group.category}</span>
+                  <span class="text-sm font-extrabold tracking-wide text-white truncate">${group.brand}</span>
+                </div>
+                <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 shrink-0">${totalQty} шт</span>
+              </div>
+              <div>${rows}</div>
+            </div>`;
+        }).join('');
+    }
+
+    // TAB 2: PURCHASE
+    function updatePurchaseSuggestions() {
+      const cat = document.getElementById('purchase-category').value;
+      const brandInput = (document.getElementById('purchase-brand').value || '').trim().toUpperCase();
+
+      const allBrands = Array.from(new Set(state.inventory.map(i => i.brand))).sort();
+      document.getElementById('brand-datalist').innerHTML = allBrands.map(b => `<option value="${b}">`).join('');
+
+      const matchingNames = Array.from(new Set(
+        state.inventory
+          .filter(i => i.category === cat && (!brandInput || i.brand === brandInput))
+          .map(i => i.name)
+      )).sort();
+      document.getElementById('flavor-datalist').innerHTML = matchingNames.map(n => `<option value="${n}">`).join('');
+    }
+
+    function updatePurchasePreview() {
+      const qty = parseInt(document.getElementById('purchase-qty').value, 10) || 0;
+      const cost = parseFloat(document.getElementById('purchase-cost').value) || 0;
+      document.getElementById('purchase-total-preview').textContent = `${formatMoney(qty * cost)} zł`;
+    }
+
+    function submitPurchase(e) {
+      e.preventDefault();
+      const category = document.getElementById('purchase-category').value;
+      const brand = (document.getElementById('purchase-brand').value || '').trim().toUpperCase();
+      const name = (document.getElementById('purchase-name').value || '').trim().toUpperCase();
+      const qty = parseInt(document.getElementById('purchase-qty').value, 10) || 0;
+      const cost = parseFloat(document.getElementById('purchase-cost').value) || 0;
+      const note = (document.getElementById('purchase-note').value || '').trim();
+
+      if (!brand || !name || qty <= 0) {
+        showToast('Заповніть бренд, назву та кількість');
+        return;
+      }
+
+      const id = makeId(category, brand, name);
+      let item = state.inventory.find(i => i.id === id);
+      if (item) {
+        item.qty += qty;
+        if (cost >= 0) item.cost = cost;
+      } else {
+        state.inventory.push({ id, category, brand, name, qty, cost });
+      }
+
+      state.history.unshift({
+        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'purchase',
+        date: new Date().toISOString(),
+        itemId: id,
+        category,
+        brand,
+        name,
+        qty,
+        price: cost,
+        total: qty * cost,
+        note
+      });
+
+      saveState();
+      document.getElementById('purchase-name').value = '';
+      document.getElementById('purchase-qty').value = '1';
+      document.getElementById('purchase-note').value = '';
+      updatePurchasePreview();
+      showToast(`Додано: ${brand} — ${name} (+${qty} шт)`);
+      switchTab('stock');
+    }
+
+    // TAB 3: SALE
+    function setSaleCat(cat) {
+      saleCatFilter = cat;
+      saleBrandFilter = 'ALL';
+      renderSalePicker();
+    }
+    function setSaleBrand(brand) {
+      saleBrandFilter = brand;
+      renderSalePicker();
+    }
+
+    function renderSaleTab() {
+      saleCart = saleCart.filter(c => {
+        const inv = state.inventory.find(i => i.id === c.itemId);
+        if (!inv || inv.qty <= 0) return false;
+        c.maxQty = inv.qty;
+        if (c.qty > inv.qty) c.qty = inv.qty;
+        c.cost = inv.cost || 0;
+        return true;
+      });
+      renderSalePicker();
+      renderCart();
+    }
+
+    function renderSalePicker() {
+      renderFilterChips('sale-cat-filters', CATEGORIES, saleCatFilter, 'setSaleCat', 'bg-sky-600 text-white border-sky-500');
+      const brands = getBrandsForCategory(saleCatFilter);
+      if (saleBrandFilter !== 'ALL' && !brands.includes(saleBrandFilter)) saleBrandFilter = 'ALL';
+      renderFilterChips('sale-brand-filters', brands, saleBrandFilter, 'setSaleBrand', 'bg-sky-600/20 text-sky-300 border-sky-500/40');
+
+      const query = (document.getElementById('sale-search').value || '').trim().toUpperCase();
+      const available = state.inventory
+        .filter(i => i.qty > 0)
+        .filter(i => saleCatFilter === 'ALL' || i.category === saleCatFilter)
+        .filter(i => saleBrandFilter === 'ALL' || i.brand === saleBrandFilter)
+        .filter(i => !query || i.name.toUpperCase().includes(query) || i.brand.toUpperCase().includes(query))
+        .sort((a, b) => a.category.localeCompare(b.category) || a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name));
+
+      const listEl = document.getElementById('sale-picker-list');
+      if (available.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-6 text-xs text-zinc-500 bg-zinc-900/50 rounded-xl border border-zinc-800">Немає доступних товарів</div>`;
+        return;
+      }
+
+      listEl.innerHTML = available.map(item => {
+        const inCart = saleCart.find(c => c.itemId === item.id);
+        const cartQty = inCart ? inCart.qty : 0;
+        const canAddMore = cartQty < item.qty;
+        const esc = item.id.replace(/'/g, "\\'");
+
+        return `
+          <div class="flex items-start justify-between gap-2.5 bg-zinc-900/80 border ${cartQty > 0 ? 'border-sky-500/50 bg-sky-950/15' : 'border-zinc-800'} rounded-xl p-3 transition">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">${item.category}</span>
+                <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200">${item.brand}</span>
+                <span class="text-[11px] font-semibold ${item.qty > 1 ? 'text-emerald-400' : 'text-zinc-400'}">Є: ${item.qty} шт</span>
+              </div>
+              <div class="text-sm font-semibold text-white leading-snug break-words mt-1">${item.name}</div>
+            </div>
+            <button type="button" onclick="addToCart('${esc}')" ${!canAddMore ? 'disabled' : ''}
+              class="shrink-0 mt-0.5 px-3 py-2 rounded-xl text-xs font-bold transition active:scale-95 ${
+                cartQty > 0
+                  ? (canAddMore ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 cursor-default')
+                  : 'bg-zinc-800 hover:bg-sky-600 text-sky-400 hover:text-white border border-zinc-700'
+              }">
+              ${cartQty > 0 ? (canAddMore ? `В чеку: ${cartQty} (+1)` : `Макс (${cartQty})`) : '+ В чек'}
+            </button>
+          </div>`;
+      }).join('');
+    }
+
+    function addToCart(itemId) {
+      const inv = state.inventory.find(i => i.id === itemId);
+      if (!inv || inv.qty <= 0) return;
+      const existing = saleCart.find(c => c.itemId === itemId);
+      if (existing) {
+        if (existing.qty < inv.qty) {
+          existing.qty += 1;
+          showToast(`+1 шт: ${inv.name}`);
+        } else {
+          showToast(`На складі лише ${inv.qty} шт`);
+        }
+      } else {
+        saleCart.push({
+          itemId: inv.id,
+          category: inv.category,
+          brand: inv.brand,
+          name: inv.name,
+          qty: 1,
+          price: 45,
+          maxQty: inv.qty,
+          cost: inv.cost || 0
+        });
+        showToast(`Додано: ${inv.name}`);
+      }
+      renderSalePicker();
+      renderCart();
+    }
+
+    function updateCartQty(itemId, delta) {
+      const c = saleCart.find(x => x.itemId === itemId);
+      if (!c) return;
+      const next = c.qty + delta;
+      if (next < 1) return;
+      if (next > c.maxQty) {
+        showToast(`Максимум: ${c.maxQty} шт`);
+        return;
+      }
+      c.qty = next;
+      renderSalePicker();
+      renderCart();
+    }
+
+    function updateCartPrice(itemId, value) {
+      const c = saleCart.find(x => x.itemId === itemId);
+      if (!c) return;
+      c.price = Math.max(0, parseFloat(value) || 0);
+      updateCartTotals();
+      const rowSub = document.getElementById(`csub_${itemId.replace(/[^a-zA-Z0-9]/g, '_')}`);
+      if (rowSub) rowSub.textContent = `${formatMoney(c.qty * c.price)} zł`;
+    }
+
+    function setCartItemPrice(itemId, price) {
+      const c = saleCart.find(x => x.itemId === itemId);
+      if (!c) return;
+      c.price = price;
+      renderCart();
+    }
+
+    function removeFromCart(itemId) {
+      saleCart = saleCart.filter(c => c.itemId !== itemId);
+      renderSalePicker();
+      renderCart();
+    }
+
+    function clearCart() {
+      saleCart = [];
+      renderSalePicker();
+      renderCart();
+    }
+
+    function renderCart() {
+      const container = document.getElementById('cart-items-container');
+      const clearBtn = document.getElementById('clear-cart-btn');
+      const confirmBtn = document.getElementById('confirm-sale-btn');
+
+      if (saleCart.length === 0) {
+        container.innerHTML = `<div class="text-center py-6 px-3 rounded-xl bg-zinc-900/50 border border-dashed border-zinc-800 text-xs text-zinc-500">Чек порожній. Оберіть товари вище кнопкою «+ В чек».</div>`;
+        clearBtn.classList.add('hidden');
+        confirmBtn.disabled = true;
+        updateCartTotals();
+        return;
+      }
+
+      clearBtn.classList.remove('hidden');
+      confirmBtn.disabled = false;
+
+      container.innerHTML = saleCart.map(c => {
+        const safeKey = c.itemId.replace(/[^a-zA-Z0-9]/g, '_');
+        const esc = c.itemId.replace(/'/g, "\\'");
+        return `
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-bold text-sky-400 uppercase">${c.category} • ${c.brand}</div>
+                <div class="text-sm font-semibold text-white leading-snug break-words">${c.name}</div>
+              </div>
+              <button type="button" onclick="removeFromCart('${esc}')" class="w-7 h-7 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 flex items-center justify-center shrink-0 transition">×</button>
+            </div>
+            <div class="grid grid-cols-12 gap-2 items-center">
+              <div class="col-span-5 flex items-center bg-zinc-950 border border-zinc-700 rounded-lg overflow-hidden">
+                <button type="button" onclick="updateCartQty('${esc}', -1)" class="w-9 h-9 text-zinc-300 hover:bg-zinc-800 font-bold text-base">−</button>
+                <div class="flex-1 text-center text-sm font-bold text-white">${c.qty}</div>
+                <button type="button" onclick="updateCartQty('${esc}', 1)" class="w-9 h-9 text-zinc-300 hover:bg-zinc-800 font-bold text-base">+</button>
+              </div>
+              <div class="col-span-4 relative">
+                <input type="number" min="0" step="0.5" value="${c.price}" oninput="updateCartPrice('${esc}', this.value)"
+                  class="w-full h-9 bg-zinc-950 border border-zinc-700 focus:border-sky-500 rounded-lg pl-2.5 pr-6 text-sm font-semibold text-white outline-none" />
+                <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-zinc-500">zł</span>
+              </div>
+              <div class="col-span-3 text-right">
+                <span id="csub_${safeKey}" class="text-sm font-extrabold text-sky-400 whitespace-nowrap">${formatMoney(c.qty * c.price)} zł</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              ${[35, 40, 45, 50, 55].map(p => `
+                <button type="button" onclick="setCartItemPrice('${esc}', ${p})"
+                  class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition ${c.price === p ? 'bg-sky-600 text-white' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300'}">${p} zł</button>
+              `).join('')}
+            </div>
+          </div>`;
+      }).join('');
+      updateCartTotals();
+    }
+
+    function updateCartTotals() {
+      const totalQty = saleCart.reduce((s, c) => s + c.qty, 0);
+      const totalSum = saleCart.reduce((s, c) => s + (c.qty * c.price), 0);
+      const totalProfit = saleCart.reduce((s, c) => s + ((c.price - c.cost) * c.qty), 0);
+      document.getElementById('cart-badge-count').textContent = `${totalQty} шт`;
+      document.getElementById('sale-total-qty-preview').textContent = `${totalQty} шт`;
+      document.getElementById('sale-total-preview').textContent = `${formatMoney(totalSum)} zł`;
+      document.getElementById('sale-profit-preview').textContent = `${formatMoney(totalProfit)} zł`;
+    }
+
+    function openSaleConfirmModal() {
+      if (saleCart.length === 0) return;
+      const totalQty = saleCart.reduce((s, c) => s + c.qty, 0);
+      const totalSum = saleCart.reduce((s, c) => s + (c.qty * c.price), 0);
+      document.getElementById('sale-modal-summary').textContent = `${saleCart.length} поз. (${totalQty} шт) • ${formatMoney(totalSum)} zł`;
+      document.getElementById('sale-modal-items').innerHTML = saleCart.map(c => `
+        <div class="flex items-start justify-between gap-2 border-b border-zinc-800/70 pb-1.5 last:border-b-0 last:pb-0">
+          <div class="min-w-0"><span class="text-zinc-400">${c.brand}</span> <span class="text-zinc-100 font-medium">${c.name}</span></div>
+          <div class="text-right shrink-0 text-sky-400 font-semibold">${c.qty}×${formatMoney(c.price)} = ${formatMoney(c.qty * c.price)} zł</div>
+        </div>`).join('');
+      const m = document.getElementById('sale-pdf-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeSaleConfirmModal() {
+      const m = document.getElementById('sale-pdf-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    async function finalizeSale(downloadPdf) {
+      if (saleCart.length === 0) return;
+      const btnPdf = document.getElementById('btn-sale-with-pdf');
+      const btnNo = document.getElementById('btn-sale-no-pdf');
+      btnPdf.disabled = true; btnNo.disabled = true;
+
+      const now = new Date();
+      const dateIso = now.toISOString();
+      const receiptNo = 'VL-' + String(now.getTime()).slice(-6);
+      const note = (document.getElementById('sale-note').value || '').trim();
+      const soldSnapshot = saleCart.map(c => ({ ...c }));
+
+      soldSnapshot.forEach(c => {
+        const inv = state.inventory.find(i => i.id === c.itemId);
+        if (inv) inv.qty = Math.max(0, inv.qty - c.qty);
+        const total = c.qty * c.price;
+        const profit = (c.price - (c.cost || 0)) * c.qty;
+        state.history.unshift({
+          id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: 'sale',
+          date: dateIso,
+          receiptNo,
+          itemId: c.itemId,
+          category: c.category,
+          brand: c.brand,
+          name: c.name,
+          qty: c.qty,
+          price: c.price,
+          total,
+          profit,
+          note
+        });
+      });
+
+      saveState();
+
+      if (downloadPdf) {
+        try {
+          await generateMiniReceiptPdf(soldSnapshot, note, receiptNo, now);
+          showToast('Продаж оформлено • PDF завантажено!');
+        } catch (err) {
+          showToast('Продаж оформлено (помилка PDF)');
+        }
+      } else {
+        showToast('Продаж успішно оформлено!');
+      }
+
+      saleCart = [];
+      document.getElementById('sale-note').value = '';
+      btnPdf.disabled = false; btnNo.disabled = false;
+      closeSaleConfirmModal();
+      renderSaleTab();
+    }
+
+    async function generateMiniReceiptPdf(items, note, receiptNo, dateObj) {
+      const container = document.getElementById('pdf-receipt-container');
+      const totalQty = items.reduce((s, c) => s + c.qty, 0);
+      const totalSum = items.reduce((s, c) => s + (c.qty * c.price), 0);
+      const dateStr = dateObj.toLocaleDateString('uk-UA') + ' ' + dateObj.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+
+      const rowsHtml = items.map((c, idx) => `
+        <div style="margin-bottom:8px; border-bottom:1px dotted #d4d4d8; padding-bottom:6px;">
+          <div style="font-size:11px; font-weight:700; color:#18181b; line-height:1.3;">${idx + 1}. ${c.brand} — ${c.name}</div>
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:#3f3f46; margin-top:2px;">
+            <span>${c.qty} шт × ${formatMoney(c.price)} zł</span>
+            <span style="font-weight:700; color:#09090b;">${formatMoney(c.qty * c.price)} zł</span>
+          </div>
+        </div>`).join('');
+
+      container.innerHTML = `
+        <div style="text-align:center; border-bottom:1.5px dashed #18181b; padding-bottom:10px; margin-bottom:12px;">
+          <div style="font-size:17px; font-weight:800; letter-spacing:1.2px;">VAPOR LAB</div>
+          <div style="font-size:10px; color:#52525b; margin-top:2px;">Міні-чек замовлення</div>
+          <div style="font-size:10px; color:#27272a; margin-top:6px;">№ ${receiptNo} • ${dateStr}</div>
+        </div>
+        <div style="margin-bottom:10px;">${rowsHtml}</div>
+        ${note ? `<div style="font-size:10px; color:#3f3f46; background:#f4f4f5; padding:6px 8px; border-radius:6px; margin-bottom:10px; word-break:break-word;"><b>Примітка:</b> ${note}</div>` : ''}
+        <div style="border-top:1.5px dashed #18181b; padding-top:10px;">
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:#3f3f46; margin-bottom:4px;">
+            <span>Всього позицій:</span><span>${totalQty} шт</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:15px; font-weight:800; color:#09090b;">
+            <span>ДО СПЛАТИ:</span><span>${formatMoney(totalSum)} zł</span>
+          </div>
+        </div>
+        <div style="text-align:center; font-size:10px; color:#71717a; margin-top:14px;">Дякуємо за покупку!</div>`;
+
+      const canvas = await html2canvas(container, { scale: 3, backgroundColor: '#ffffff', useCORS: true });
+      const imgData = canvas.toDataURL('image/png');
+      const pdfWidthMm = 80;
+      const pdfHeightMm = (canvas.height * pdfWidthMm) / canvas.width;
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [pdfWidthMm, Math.max(pdfHeightMm, 60)] });
+      pdf.addImage(imgData, 'PNG', 0, 0, pdfWidthMm, pdfHeightMm);
+      pdf.save(`vaporlab_${receiptNo}.pdf`);
+      container.innerHTML = '';
+    }
+
+    // TAB 4: HISTORY & CASHBOX
+    function setHistoryFilter(f) {
+      historyFilter = f;
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const invested = state.history.filter(h => h.type === 'purchase').reduce((s, h) => s + (h.total || 0), 0);
+      const revenue = state.history.filter(h => h.type === 'sale').reduce((s, h) => s + (h.total || 0), 0);
+      const profit = state.history.filter(h => h.type === 'sale').reduce((s, h) => s + (h.profit !== undefined ? h.profit : (h.total || 0)), 0);
+      const stockValue = state.inventory.reduce((s, i) => s + ((i.qty > 0 ? i.qty : 0) * (i.cost || 0)), 0);
+
+      document.getElementById('stat-invested').textContent = formatMoney(invested);
+      document.getElementById('stat-revenue').textContent = formatMoney(revenue);
+      document.getElementById('stat-profit').textContent = formatMoney(profit);
+      document.getElementById('stat-stock-value').textContent = formatMoney(stockValue);
+
+      document.querySelectorAll('.hfilter-btn').forEach(btn => {
+        const active = btn.dataset.hfilter === historyFilter;
+        btn.className = `hfilter-btn px-3 py-1 rounded-lg text-xs font-semibold transition ${active ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-white'}`;
+      });
+
+      const list = document.getElementById('history-list');
+      const items = state.history.filter(h => historyFilter === 'all' ? true : h.type === historyFilter);
+      if (items.length === 0) {
+        list.innerHTML = `<div class="text-center py-8 text-xs text-zinc-500">Записів ще немає</div>`;
+        return;
+      }
+
+      list.innerHTML = items.map(h => {
+        const isSale = h.type === 'sale';
+        const d = new Date(h.date);
+        const dateStr = d.toLocaleDateString('uk-UA') + ' ' + d.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <div class="flex items-center justify-between gap-3 bg-zinc-900/70 border border-zinc-800 rounded-xl p-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${isSale ? 'bg-sky-500/15 text-sky-400' : 'bg-amber-500/15 text-amber-400'}">${isSale ? 'Продаж' : 'Закупка'}</span>
+                ${h.category ? `<span class="text-[10px] text-zinc-400">${h.category}</span>` : ''}
+                ${h.receiptNo ? `<span class="text-[10px] font-mono text-zinc-500">${h.receiptNo}</span>` : ''}
+                <span class="text-xs text-zinc-500">${dateStr}</span>
+              </div>
+              <div class="text-sm font-semibold text-white mt-1 break-words">${h.brand} — ${h.name}</div>
+              <div class="text-xs text-zinc-400 mt-0.5">${h.qty} шт × ${formatMoney(h.price)} zł${h.note ? ` • <span class="text-zinc-300">${h.note}</span>` : ''}</div>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <div class="text-sm font-extrabold ${isSale ? 'text-emerald-400' : 'text-amber-400'}">${isSale ? '+' : '-'}${formatMoney(h.total)} zł</div>
+              <button onclick="deleteHistoryItem('${h.id}')" title="Видалити запис"
+                class="w-8 h-8 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 flex items-center justify-center transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function deleteHistoryItem(txId) {
+      const tx = state.history.find(h => h.id === txId);
+      if (!tx) return;
+      const msg = tx.type === 'sale'
+        ? `Видалити продаж «${tx.brand} — ${tx.name} (${tx.qty} шт)»? Товар повернеться на склад.`
+        : `Видалити закупку «${tx.brand} — ${tx.name} (${tx.qty} шт)»? Кількість відніметься зі складу.`;
+      openConfirmModal('Видалення запису', msg, () => {
+        const item = state.inventory.find(i => i.id === tx.itemId);
+        if (item) {
+          if (tx.type === 'sale') item.qty += tx.qty;
+          else item.qty = Math.max(0, item.qty - tx.qty);
+        }
+        state.history = state.history.filter(h => h.id !== txId);
+        saveState();
+        renderHistory();
+        showToast('Запис видалено');
+      });
+    }
+
+    // TELEGRAM MODAL
+    function openTelegramModal() {
+      renderTelegramText();
+      const m = document.getElementById('tg-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeTelegramModal() {
+      const m = document.getElementById('tg-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function renderTelegramText() {
+      const showQty = document.getElementById('tg-opt-show-qty').checked;
+      const grouped = {};
+      state.inventory.filter(i => i.qty > 0).forEach(item => {
+        const key = `${item.category}|||${item.brand}`;
+        if (!grouped[key]) grouped[key] = { category: item.category, brand: item.brand, items: [] };
+        grouped[key].items.push(item);
+      });
+
+      const blocks = Object.values(grouped)
+        .sort((a, b) => a.category.localeCompare(b.category) || a.brand.localeCompare(b.brand))
+        .map(g => {
+          const items = g.items.sort((a, b) => a.name.localeCompare(b.name));
+          const total = items.reduce((s, i) => s + i.qty, 0);
+          const lines = items.map((item, idx) => {
+            const suffix = (showQty && item.qty > 1) ? ` (x${item.qty})` : '';
+            return `${idx + 1}. ${item.name}${suffix}`;
+          });
+          return `${g.brand} (${total})\n\n${lines.join('\n')}`;
+        });
+
+      document.getElementById('tg-textarea').value = blocks.length > 0
+        ? blocks.join('\n\n')
+        : 'Наразі склад порожній.';
+    }
+    function copyTelegramText() {
+      const ta = document.getElementById('tg-textarea');
+      ta.select(); ta.setSelectionRange(0, 99999);
+      try {
+        document.execCommand('copy');
+        showToast('Скопійовано для Telegram!');
+      } catch (e) {
+        if (navigator.clipboard) navigator.clipboard.writeText(ta.value).then(() => showToast('Скопійовано для Telegram!'));
+      }
+    }
+
+    // BACKUP MODAL
+    function openBackupModal() {
+      const m = document.getElementById('backup-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeBackupModal() {
+      const m = document.getElementById('backup-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function exportBackup() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'vapor_lab_backup.json';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Бекап збережено!');
+    }
+    function importBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!Array.isArray(parsed.inventory)) throw new Error('Invalid');
+          state = { inventory: parsed.inventory, history: Array.isArray(parsed.history) ? parsed.history : [] };
+          saveState();
+          closeBackupModal();
+          switchTab('stock');
+          showToast('Бекап відновлено!');
+        } catch (err) {
+          showToast('Помилка: невірний JSON');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+    function confirmClearAll() {
+      closeBackupModal();
+      openConfirmModal('Очистити всю базу?', 'Усі товари та історія будуть повністю видалені.', () => {
+        state = getEmptyState();
+        saleCart = [];
+        saveState();
+        switchTab('stock');
+        showToast('Базу очищено');
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      switchTab('stock');
+    });
+  </script>
+</body>
+</html>
